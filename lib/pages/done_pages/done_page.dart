@@ -56,6 +56,7 @@ class _DonePage extends State<DonePage> {
             todoItem.notes,
             false, // Set 'done' to false
             todoItem.days,
+            time: todoItem.time,
           );
           await box.put(key, updatedItem);
         }
@@ -216,6 +217,7 @@ class _DonePage extends State<DonePage> {
                           tilenotes: todoItem.notes,
                           days: todoItem.days,
                           checked: todoItem.done,
+                          time: todoItem.time,
                           //onDelete: () => deletedata(hiveKey),
                         );
                       },

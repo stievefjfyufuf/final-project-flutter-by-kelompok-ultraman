@@ -14,6 +14,7 @@ class DoneTile extends StatefulWidget {
     required this.tilenotes,
     required this.days,
     required this.checked,
+    this.time,
   });
 
   final int hivekey;
@@ -22,6 +23,7 @@ class DoneTile extends StatefulWidget {
   final String tilenotes;
   final List<String> days;
   final bool checked;
+  final String? time;
 
   @override
   State<DoneTile> createState() => _DoneTileState();
@@ -35,6 +37,7 @@ class _DoneTileState extends State<DoneTile> {
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _descriptionController = TextEditingController();
   final TextEditingController _notesController = TextEditingController();
+  String? _selectedTime;
   final String _boxName = 'todo_item_box';
   late List<bool> selectedDaysOptions; // Track selected days
 
@@ -45,6 +48,7 @@ class _DoneTileState extends State<DoneTile> {
     _titleController.text = widget.tiletitle;
     _descriptionController.text = widget.tiledescription;
     _notesController.text = widget.tilenotes;
+    _selectedTime = widget.time;
     _loadSetting();
     // Initialize selectedDaysOptions based on widget.days
     selectedDaysOptions = List.generate(days.length, (index) => false);
@@ -72,6 +76,7 @@ class _DoneTileState extends State<DoneTile> {
         _notesController.text,
         checked,
         selectedDays,
+        time: _selectedTime,
       ),
     );
     if (mounted) {
@@ -90,7 +95,6 @@ class _DoneTileState extends State<DoneTile> {
     }
   }
 
-
   Future<void> _loadSetting() async {
     SharedPreferences prefs = await SharedPreferences.getInstance();
     setState(() {
@@ -98,13 +102,34 @@ class _DoneTileState extends State<DoneTile> {
     });
   }
 
+  void addTodoDone() async {
+    SharedPreferences perf = await SharedPreferences.getInstance();
+    setState(() {
+      perf.setInt('sumTodoBeDone', sumTodoBeDone! + 1);
+    });
+  }
 
-void addTodoDone()async{
-  SharedPreferences perf = await SharedPreferences.getInstance();
-  setState(() {
-    perf.setInt('sumTodoBeDone', sumTodoBeDone! + 1);
-  });
-}
+  Future<void> pickTodoTime(StateSetter dialogSetState) async {
+    final now = TimeOfDay.now();
+    final pickedTime = await showTimePicker(
+      context: context,
+      initialTime: _selectedTime == null
+          ? now
+          : TimeOfDay(
+              hour: int.tryParse(_selectedTime!.split(':').first) ?? now.hour,
+              minute:
+                  int.tryParse(_selectedTime!.split(':').last) ?? now.minute,
+            ),
+    );
+
+    if (pickedTime == null) {
+      return;
+    }
+
+    dialogSetState(() {
+      _selectedTime = formatTodoTime(pickedTime);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -121,6 +146,18 @@ void addTodoDone()async{
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(_descriptionController.text),
+            if (_selectedTime != null && _selectedTime!.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.access_time_rounded, size: 14),
+                    const SizedBox(width: 4),
+                    Text(_selectedTime!),
+                  ],
+                ),
+              ),
             if (isExpanded) ...[
               SizedBox(
                 child: Text(
@@ -196,6 +233,26 @@ void addTodoDone()async{
                                         labelText: 'Notes',
                                         hintText: 'Add some reminder',
                                       ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    ListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      leading:
+                                          const Icon(Icons.access_time_rounded),
+                                      title: const Text('Time'),
+                                      subtitle:
+                                          Text(_selectedTime ?? 'No time set'),
+                                      trailing: _selectedTime == null
+                                          ? null
+                                          : IconButton(
+                                              icon: const Icon(Icons.close),
+                                              onPressed: () {
+                                                setState(() {
+                                                  _selectedTime = null;
+                                                });
+                                              },
+                                            ),
+                                      onTap: () => pickTodoTime(setState),
                                     ),
                                     const SizedBox(height: 8),
                                     // Filter Chips for Days
@@ -276,8 +333,9 @@ void addTodoDone()async{
                     ),
                     onTap: () {
                       Clipboard.setData(ClipboardData(
-                          text: formatCopyItemText(
-                              widget.tiletitle, widget.tiledescription, widget.tilenotes)));
+                          text: formatCopyItemText(widget.tiletitle,
+                              widget.tiledescription, widget.tilenotes,
+                              time: _selectedTime)));
                     },
                   )
                 ];

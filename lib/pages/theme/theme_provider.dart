@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:schedule/pages/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // class ThemeProvider with ChangeNotifier{
@@ -24,30 +23,34 @@ import 'package:shared_preferences/shared_preferences.dart';
 // }
 
 class ThemeProvider with ChangeNotifier {
-  ThemeData _themeData = lightTheme;
-  ThemeData get themeData => _themeData;
-  //ThemeMode _themeMode = ThemeMode.light;
-
+  ThemeMode _themeMode = ThemeMode.system;
+  ThemeMode get themeMode => _themeMode;
 
   ThemeProvider() {
-   _loadTheme();
+    _loadTheme();
   }
 
   Future<void> _loadTheme() async {
     SharedPreferences prefs = await SharedPreferences.getInstance();
-    int themeIndex = prefs.getInt('theme_Setting') ?? 0;
-    _themeData = (themeIndex == 1) ? darkTheme : lightTheme;
+    int themeIndex = prefs.getInt('theme_Setting') ?? 2;
+    _themeMode = _themeModeFromIndex(themeIndex);
     notifyListeners();
   }
 
-
+  ThemeMode _themeModeFromIndex(int index) {
+    if (index == 1) {
+      return ThemeMode.dark;
+    }
+    if (index == 2) {
+      return ThemeMode.system;
+    }
+    return ThemeMode.light;
+  }
 
   Future<void> setTheme(int index) async {
-    if (index == 0) {
-      _themeData = lightTheme;
-    } else {
-      _themeData = darkTheme;
-    }
+    SharedPreferences prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('theme_Setting', index);
+    _themeMode = _themeModeFromIndex(index);
     notifyListeners();
   }
 

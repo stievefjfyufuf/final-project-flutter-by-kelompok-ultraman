@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hive/hive.dart';
 import 'package:lottie/lottie.dart';
+import 'package:schedule/pages/service/play_audio.dart';
 import 'package:schedule/pages/service/todo_item.dart';
 import 'package:schedule/pages/setting_pages/settings_model.dart';
 import 'package:schedule/pages/todo_pages/todo_page_model.dart';
@@ -16,6 +17,7 @@ class TodoTile extends StatefulWidget {
     required this.tilenotes,
     required this.days,
     required this.checked,
+    this.time,
   });
 
   final int hivekey;
@@ -24,21 +26,22 @@ class TodoTile extends StatefulWidget {
   final String tilenotes;
   final List<String> days;
   final bool checked;
+  final String? time;
 
   @override
   State<TodoTile> createState() => _TodoTileState();
 }
 
 class _TodoTileState extends State<TodoTile> {
+  bool? enableSound;
   late bool checked;
-  int? sumTodoBeDone;
   int? currentLevel;
-  int? nextLevel;
   bool isExpanded = false;
   bool isVisible = true; // Control visibility for animation
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _descriptionController = TextEditingController();
   final TextEditingController _notesController = TextEditingController();
+  String? _selectedTime;
   final String _boxName = 'todo_item_box';
   late List<bool> selectedDaysOptions; // Track selected days
 
@@ -49,6 +52,7 @@ class _TodoTileState extends State<TodoTile> {
     _titleController.text = widget.tiletitle;
     _descriptionController.text = widget.tiledescription;
     _notesController.text = widget.tilenotes;
+    _selectedTime = widget.time;
     _loadSetting();
     // Initialize selectedDaysOptions based on widget.days
     selectedDaysOptions = List.generate(days.length, (index) => false);
@@ -76,6 +80,7 @@ class _TodoTileState extends State<TodoTile> {
         _notesController.text,
         checked,
         selectedDays,
+        time: _selectedTime,
       ),
     );
     if (mounted) {
@@ -95,76 +100,196 @@ class _TodoTileState extends State<TodoTile> {
   }
 
   Future<void> _loadSetting() async {
-    SharedPreferences prefs = await SharedPreferences.getInstance();
+    final prefs = await SharedPreferences.getInstance();
+    final progressBox = await openLevelProgressBox();
+    final levelProgress = readLevelProgress(progressBox);
+    if (!mounted) {
+      return;
+    }
     setState(() {
-      sumTodoBeDone = prefs.getInt('sumTodoBeDone') ?? 0;
-      currentLevel = prefs.getInt('currentLevel') ?? 0;
-      nextLevel = prefs.getInt('nextLevel') ?? 1;
+      currentLevel = levelProgress.currentLevelIndex;
+      enableSound = prefs.getBool('enable_Sound') ?? true;
     });
   }
 
-  void dialogReachLevel() {
-    showDialog(
-      context: context,
-      builder: (context) {
-        return Stack(
-          alignment: Alignment.center,
-          children: [
-            Positioned.fill(
-              child: Lottie.asset(
-                'assets/image/congrat3.json',
-                fit: BoxFit.cover,
+  // void dialogReachLevel() {
+  //   showDialog(
+  //     context: context,
+  //     builder: (context) {
+  //       return Stack(
+  //         alignment: Alignment.center,
+  //         children: [
+  //           Positioned.fill(
+  //             child: Lottie.asset(
+  //               'assets/image/congrat3.json',
+  //               fit: BoxFit.cover,
+  //             ),
+  //           ),
+  //           Lottie.asset('assets/image/congrat.json', fit: BoxFit.fill),
+  //           AlertDialog(
+  //               title: Row(
+  //                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  //                 children: [
+  //                   const Text('New Level!',
+  //                       style: TextStyle(fontWeight: FontWeight.w500)),
+  //                   IconButton(
+  //                     onPressed: () {
+  //                       Navigator.of(context).pop();
+  //                     },
+  //                     icon: const Icon(Icons.close_rounded),
+  //                   ),
+  //                 ],
+  //               ),
+  //               alignment: Alignment.center,
+  //               content: Row(
+  //                 children: [
+  //                   Expanded(
+  //                     child: Image.asset(
+  //                       medalLevel[currentLevel ?? 0]['path'],
+  //                       height: 100,
+  //                     ),
+  //                   ),
+  //                   Expanded(child: Text(medalLevel[currentLevel ?? 0]['info']))
+  //                 ],
+  //               )),
+  //         ],
+  //       );
+  //     },
+  //   );
+  // }
+
+  Future<void> addTodoDone() async {
+    final update = await addCompletedTodoProgress();
+
+    debugPrint('completed: ${update.progress.completedTasks}');
+    debugPrint('current level index: ${update.progress.currentLevelIndex}');
+    debugPrint('reached new level: ${update.reachedNewLevel}');
+    debugPrint('mounted before dialog: $mounted');
+
+    if (!mounted) return;
+
+    setState(() {
+      currentLevel = update.progress.currentLevelIndex;
+    });
+
+    if (update.reachedNewLevel) {
+      debugPrint('happy');
+
+      await Sound.playSfx(
+          path: 'sfx/winning.mp3', enableSound: enableSound ?? true);
+
+      if (!mounted) return;
+
+      showDialog(
+        context: context,
+        builder: (dialogContext) {
+          return Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned.fill(
+                child: Lottie.asset(
+                  'assets/image/congrat3.json',
+                  fit: BoxFit.cover,
+                ),
               ),
-            ),
-            Lottie.asset('assets/image/congrat.json', fit: BoxFit.fill),
-            AlertDialog(
+              SizedBox(
+                width: 250,
+                height: 250,
+                child: Lottie.asset(
+                  'assets/image/congrat.json',
+                  fit: BoxFit.contain,
+                ),
+              ),
+              AlertDialog(
                 title: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('New Level!',
-                        style: TextStyle(fontWeight: FontWeight.w500)),
+                    const Text(
+                      'New Level!',
+                      style: TextStyle(fontWeight: FontWeight.w500),
+                    ),
                     IconButton(
                       onPressed: () {
-                        Navigator.of(context).pop();
+                        Navigator.of(dialogContext).pop();
                       },
                       icon: const Icon(Icons.close_rounded),
                     ),
                   ],
                 ),
-                alignment: Alignment.center,
-                content: Row(
-                  children: [
-                    Expanded(
-                      child: Image.asset(
-                        medalLevel[currentLevel ?? 0]['path'],
-                        height: 100,
+                content: SizedBox(
+                  width: 220,
+                  height: 220,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(
+                        height: 16,
                       ),
-                    ),
-                    Expanded(child: Text(medalLevel[currentLevel ?? 0]['info']))
-                  ],
-                )),
-          ],
-        );
-      },
-    );
+                      Text(
+                        medalLevel[currentLevel ?? 0]['medal'],
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(
+                        height: 24,
+                      ),
+                      Image.asset(
+                        medalLevel[currentLevel ?? 0]['path'],
+                        height: 90,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        medalLevel[currentLevel ?? 0]['info'],
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      );
+    }
   }
 
-  void addTodoDone() async {
-    SharedPreferences perf = await SharedPreferences.getInstance();
-    perf.setInt('sumTodoBeDone', sumTodoBeDone! + 1);
+  void setCheckedStatus(bool value) async {
+    final shouldAddProgress = !checked && value;
+
     setState(() {
-      if (sumTodoBeDone! >= medalLevel[nextLevel!]['exp'] &&
-          currentLevel! < medalLevel.length) {
-        // Naikkan level hanya jika sumTodoBeDone cukup dan currentLevel belum mencapai batas
-        perf.setInt('currentLevel', currentLevel! + 1);
-        perf.setInt('nextLevel', nextLevel! + 1);
-      }
-      if (sumTodoBeDone! == medalLevel[nextLevel!]['exp']) {
-        dialogReachLevel();
-      }
+      checked = value;
     });
-    _loadSetting();
-    print(sumTodoBeDone);
+
+    if (shouldAddProgress) {
+      await addTodoDone();
+    }
+
+    await updateTodo();
+  }
+
+  Future<void> pickTodoTime(StateSetter dialogSetState) async {
+    final now = TimeOfDay.now();
+    final pickedTime = await showTimePicker(
+      context: context,
+      initialTime: _selectedTime == null
+          ? now
+          : TimeOfDay(
+              hour: int.tryParse(_selectedTime!.split(':').first) ?? now.hour,
+              minute:
+                  int.tryParse(_selectedTime!.split(':').last) ?? now.minute,
+            ),
+    );
+
+    if (pickedTime == null) {
+      return;
+    }
+
+    dialogSetState(() {
+      _selectedTime = formatTodoTime(pickedTime);
+    });
   }
 
   @override
@@ -182,6 +307,18 @@ class _TodoTileState extends State<TodoTile> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(_descriptionController.text),
+            if (_selectedTime != null && _selectedTime!.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.access_time_rounded, size: 14),
+                    const SizedBox(width: 4),
+                    Text(_selectedTime!),
+                  ],
+                ),
+              ),
             if (isExpanded) ...[
               SizedBox(
                 child: Text(
@@ -196,12 +333,9 @@ class _TodoTileState extends State<TodoTile> {
         leading: Checkbox(
           value: checked,
           onChanged: (value) {
-            setState(() {
-              checked = value!;
-            });
-            Future.delayed(const Duration(milliseconds: 500), () {
-              updateTodo(); // Update status
-            }); // Update status
+            if (value != null) {
+              setCheckedStatus(value);
+            }
           },
         ),
         trailing: Wrap(
@@ -257,6 +391,26 @@ class _TodoTileState extends State<TodoTile> {
                                         labelText: 'Notes',
                                         hintText: 'Add some reminder',
                                       ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    ListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      leading:
+                                          const Icon(Icons.access_time_rounded),
+                                      title: const Text('Time'),
+                                      subtitle:
+                                          Text(_selectedTime ?? 'No time set'),
+                                      trailing: _selectedTime == null
+                                          ? null
+                                          : IconButton(
+                                              icon: const Icon(Icons.close),
+                                              onPressed: () {
+                                                setState(() {
+                                                  _selectedTime = null;
+                                                });
+                                              },
+                                            ),
+                                      onTap: () => pickTodoTime(setState),
                                     ),
                                     const SizedBox(height: 8),
                                     // Filter Chips for Days
@@ -338,7 +492,8 @@ class _TodoTileState extends State<TodoTile> {
                     onTap: () {
                       Clipboard.setData(ClipboardData(
                           text: formatCopyItemText(widget.tiletitle,
-                              widget.tiledescription, widget.tilenotes)));
+                              widget.tiledescription, widget.tilenotes,
+                              time: _selectedTime)));
                     },
                   )
                 ];
@@ -347,13 +502,7 @@ class _TodoTileState extends State<TodoTile> {
           ],
         ),
         onTap: () {
-          setState(() {
-            checked = !checked; // Toggle checked status on tap
-          });
-          Future.delayed(const Duration(milliseconds: 500), () {
-            updateTodo(); // Update status
-            addTodoDone();
-          }); // Update status
+          setCheckedStatus(!checked);
         },
       ),
     );

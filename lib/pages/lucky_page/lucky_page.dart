@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:audioplayers/audioplayers.dart';
+import 'package:schedule/pages/service/play_audio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_fortune_wheel/flutter_fortune_wheel.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -82,12 +82,6 @@ class _LuckyPageState extends State<LuckyPage> {
   bool canReset() {
     if (lastResetTime == null) return true;
     return now.difference(lastResetTime!).inMilliseconds >= durationReset;
-  }
-
-  playSfx(path) async {
-    //print(enableSound);
-    AudioPlayer player = AudioPlayer();
-    (enableSound == true) ? await player.play(AssetSource(path)) : null;
   }
 
   @override
@@ -178,7 +172,9 @@ class _LuckyPageState extends State<LuckyPage> {
                   child: FortuneWheel(
                     animateFirst: false,
                     onAnimationEnd: () {
-                      playSfx('sfx/winning.mp3');
+                      Sound.playSfx(
+                          path: 'sfx/winning.mp3',
+                          enableSound: enableSound ?? true);
                       showDialog(
                         context: context,
                         builder: (context) {
@@ -262,9 +258,12 @@ class _LuckyPageState extends State<LuckyPage> {
                   child: ElevatedButton(
                     onPressed: (!isSpining && luckyItem.countspin < maxspin)
                         ? () async {
-                            await playSfx('sfx/button_click.mp3');
-                            await playSfx('sfx/spinning.mp3');
-
+                            await Sound.playSfx(
+                                path: 'sfx/button_click.mp3',
+                                enableSound: enableSound ?? true);
+                            await Sound.playSfx(
+                                path: 'sfx/spinning.mp3',
+                                enableSound: enableSound ?? true);
                             setState(() {
                               isSpining = true;
                               infolucky = '';

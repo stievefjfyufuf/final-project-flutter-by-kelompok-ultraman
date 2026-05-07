@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:schedule/pages/ai/ai_chat_sheet.dart';
 import 'package:schedule/pages/lucky_page/lucky_model.dart';
 import 'package:schedule/pages/notfound_loading_other_pages/noitem_page.dart';
 //import 'package:schedule/pages/service/services.dart';
@@ -31,6 +32,7 @@ class _TodoPage extends State<TodoPage> {
   final TextEditingController _descriptionController = TextEditingController();
   final TextEditingController _notesController = TextEditingController();
   final TextEditingController _searchController = TextEditingController();
+  String? _selectedTime;
   bool isScroll = true;
   List<String> selectedDays = [];
   //final TodoServices _services = TodoServices();
@@ -42,9 +44,6 @@ class _TodoPage extends State<TodoPage> {
   bool? enableSound;
   DateTime now = DateTime.now();
   int? currentDate;
-  int? sumTodoBeDone;
-  int? currentLevel;
-  int? nextLevel;
 
   void isDayChange() async {
     var prefs = await SharedPreferences.getInstance();
@@ -62,6 +61,7 @@ class _TodoPage extends State<TodoPage> {
             todoItem.notes,
             false, // Set 'done' to false
             todoItem.days,
+            time: todoItem.time,
           );
           await box.put(key, updatedItem);
         }
@@ -74,11 +74,177 @@ class _TodoPage extends State<TodoPage> {
 
   // Fungsi untuk menambah data
   void adddata(String title, String subtitle, String notes, List<String> days,
-      bool done) async {
-    final todoItem = TodoItem(title, subtitle, notes, done, days);
+      bool done, String? time) async {
+    final todoItem = TodoItem(title, subtitle, notes, done, days, time: time);
     final box = Hive.box<TodoItem>(_boxName);
     await box.add(todoItem); // Hive akan menetapkan key otomatis
     setState(() {});
+  }
+
+  Future<void> pickTodoTime(StateSetter dialogSetState) async {
+    final now = TimeOfDay.now();
+    final pickedTime = await showTimePicker(
+      context: context,
+      initialTime: _selectedTime == null
+          ? now
+          : TimeOfDay(
+              hour: int.tryParse(_selectedTime!.split(':').first) ?? now.hour,
+              minute:
+                  int.tryParse(_selectedTime!.split(':').last) ?? now.minute,
+            ),
+    );
+
+    if (pickedTime == null) {
+      return;
+    }
+
+    dialogSetState(() {
+      _selectedTime = formatTodoTime(pickedTime);
+    });
+  }
+
+  void showAiChat() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => const AiChatSheet(),
+    );
+  }
+
+  void showAddTodoDialog() {
+    _selectedTime = null;
+    showDialog(
+      context: context,
+      builder: (context) {
+        final List<bool> selectedOptions2 = [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ];
+        List<String> selectedDays2 = [];
+        return StatefulBuilder(
+          builder: (context, setState) {
+            return AlertDialog(
+              title: const Text('New Item'),
+              scrollable: true,
+              content: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Wrap(
+                    spacing: 5.0,
+                    runSpacing: 5.0,
+                    children: List<Widget>.generate(days.length, (int index) {
+                      return FilterChip(
+                        label: Text(days[index]),
+                        selected: selectedOptions2[index],
+                        onSelected: (bool selected) {
+                          setState(() {
+                            selectedOptions2[index] = selected;
+                            if (selected) {
+                              selectedDays2.add(days[index]);
+                            } else {
+                              selectedDays2.remove(days[index]);
+                            }
+                          });
+                        },
+                      );
+                    }),
+                  ),
+                  TextField(
+                    controller: _titleController,
+                    onChanged: (value) {
+                      setState(() {});
+                    },
+                    decoration: const InputDecoration(
+                      labelText: 'Title',
+                      hintText: 'Enter title',
+                    ),
+                  ),
+                  if (_titleController.text.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _descriptionController,
+                      maxLines: 5,
+                      minLines: 1,
+                      keyboardType: TextInputType.multiline,
+                      decoration: const InputDecoration(
+                        labelText: 'Description',
+                        hintText: 'Enter description',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _notesController,
+                      decoration: const InputDecoration(
+                        labelText: 'Notes',
+                        hintText: 'Add some reminder',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.access_time_rounded),
+                      title: const Text('Time'),
+                      subtitle: Text(_selectedTime ?? 'No time set'),
+                      trailing: _selectedTime == null
+                          ? null
+                          : IconButton(
+                              icon: const Icon(Icons.close),
+                              onPressed: () {
+                                setState(() {
+                                  _selectedTime = null;
+                                });
+                              },
+                            ),
+                      onTap: () => pickTodoTime(setState),
+                    ),
+                  ],
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () {
+                    _clearNewTodoFields();
+                    Navigator.of(context).pop();
+                  },
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  onPressed: (_titleController.text.isNotEmpty)
+                      ? () {
+                          adddata(
+                            _titleController.text,
+                            _descriptionController.text,
+                            _notesController.text,
+                            selectedDays2,
+                            false,
+                            _selectedTime,
+                          );
+                          _clearNewTodoFields();
+                          Navigator.of(context).pop();
+                        }
+                      : null,
+                  child: const Text('Save'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _clearNewTodoFields() {
+    _titleController.clear();
+    _descriptionController.clear();
+    _notesController.clear();
+    _selectedTime = null;
   }
 
   @override
@@ -92,28 +258,22 @@ class _TodoPage extends State<TodoPage> {
   }
 
   void showInfoLevel() {
-    _loadSetting();
-    print(medalLevel[nextLevel!]['exp']);
-
-    // Menghitung progress berdasarkan nilai sumTodoBeDone
-    double? progress = sumTodoBeDone! / medalLevel[nextLevel!]['exp'];
-    print(progress);
+    final progressBox = Hive.box<dynamic>(levelProgressBoxName);
 
     showDialog(
       context: context,
       builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setState) {
-            //update progress
-            setState(() {
-              progress = sumTodoBeDone! / medalLevel[nextLevel!]['exp'];
-            });
+        return ValueListenableBuilder<Box<dynamic>>(
+          valueListenable: progressBox.listenable(),
+          builder: (context, box, _) {
+            final levelProgress = readLevelProgress(box);
+            final currentMedal = levelProgress.currentMedal;
 
             return AlertDialog(
               title: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(medalLevel[currentLevel ?? 0]['medal']),
+                  Text(currentMedal['medal'] as String),
                   IconButton(
                     onPressed: () {
                       Navigator.of(context).pop();
@@ -127,11 +287,11 @@ class _TodoPage extends State<TodoPage> {
                 children: [
                   Expanded(
                     child: Image.asset(
-                      medalLevel[currentLevel ?? 0]['path'],
+                      currentMedal['path'] as String,
                       height: 100,
                     ),
                   ),
-                  Expanded(child: Text(medalLevel[currentLevel ?? 0]['info']))
+                  Expanded(child: Text(currentMedal['info'] as String))
                 ],
               ),
               actions: [
@@ -139,13 +299,13 @@ class _TodoPage extends State<TodoPage> {
                   borderRadius: BorderRadius.circular(10),
                   child: LinearProgressIndicator(
                     minHeight: 10,
-                    value: progress,
+                    value: levelProgress.progressValue,
                   ),
                 ),
-                SizedBox(
+                const SizedBox(
                   height: 5,
                 ),
-                Text('${sumTodoBeDone}/${medalLevel[nextLevel ?? 1]['exp']}')
+                Text(levelProgress.progressText)
               ],
             );
           },
@@ -156,13 +316,13 @@ class _TodoPage extends State<TodoPage> {
 
   Future<void> _loadSetting() async {
     SharedPreferences prefs = await SharedPreferences.getInstance();
+    if (!mounted) {
+      return;
+    }
     setState(() {
       dailyReset = prefs.getBool('daily_reset') ?? true;
       addToTopOflist = prefs.getBool('addToTopOflist') ?? true;
       enableSound = prefs.getBool('enable_Sound') ?? true;
-      currentLevel = prefs.getInt('currentLevel') ?? 0;
-      nextLevel = prefs.getInt('nextLevel') ?? 1;
-      sumTodoBeDone = prefs.getInt('sumTodoBeDone') ?? 0;
     });
   }
 
@@ -175,26 +335,36 @@ class _TodoPage extends State<TodoPage> {
               title: const Text('ToDo'),
               centerTitle: false,
               actions: [
-                Padding(
-                  padding: const EdgeInsets.only(right: 10),
-                  child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(elevation: 0.0),
-                      onPressed: showInfoLevel,
-                      child: Row(
-                        children: [
-                          Text(medalLevel[currentLevel ?? 0]['medal']),
-                          const SizedBox(
-                            width: 10,
-                          ),
-                          Container(
-                            padding: EdgeInsets.only(top: 5, bottom: 5),
-                            child: Image.asset(
-                              medalLevel[currentLevel ?? 0]['path'],
-                              height: 20,
+                ValueListenableBuilder<Box<dynamic>>(
+                  valueListenable:
+                      Hive.box<dynamic>(levelProgressBoxName).listenable(),
+                  builder: (context, box, _) {
+                    final levelProgress = readLevelProgress(box);
+                    final currentMedal = levelProgress.currentMedal;
+
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(elevation: 0.0),
+                        onPressed: showInfoLevel,
+                        child: Row(
+                          children: [
+                            Text(currentMedal['medal'] as String),
+                            const SizedBox(
+                              width: 10,
                             ),
-                          ),
-                        ],
-                      )),
+                            Container(
+                              padding: const EdgeInsets.only(top: 5, bottom: 5),
+                              child: Image.asset(
+                                currentMedal['path'] as String,
+                                height: 20,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ],
               expandedHeight: 120,
@@ -322,6 +492,7 @@ class _TodoPage extends State<TodoPage> {
                             tilenotes: todoItem.notes,
                             days: todoItem.days,
                             checked: todoItem.done,
+                            time: todoItem.time,
                             //onDelete: () => deletedata(hiveKey),
                           );
                         },
@@ -335,121 +506,24 @@ class _TodoPage extends State<TodoPage> {
           ],
         ),
 
-        // Tombol floating untuk menambah data
+        // Tombol floating untuk AI dan menambah data
         floatingActionButton: (isScroll)
-            ? FloatingActionButton(
-                child: const Icon(Icons.add),
-                onPressed: () {
-                  showDialog(
-                    context: context,
-                    builder: (context) {
-                      final List<bool> selectedOptions2 = [
-                        false,
-                        false,
-                        false,
-                        false,
-                        false,
-                        false,
-                        false
-                      ];
-                      List<String> selectedDays2 = [];
-                      return StatefulBuilder(
-                        builder: (context, setState) {
-                          return AlertDialog(
-                            title: const Text('New Item'),
-                            scrollable: true,
-                            content: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Wrap(
-                                  spacing: 5.0,
-                                  runSpacing: 5.0,
-                                  children: List<Widget>.generate(days.length,
-                                      (int index) {
-                                    return FilterChip(
-                                      label: Text(days[index]),
-                                      selected: selectedOptions2[index],
-                                      onSelected: (bool selected) {
-                                        setState(() {
-                                          selectedOptions2[index] = selected;
-                                          if (selected) {
-                                            selectedDays2.add(days[index]);
-                                          } else {
-                                            selectedDays2.remove(days[index]);
-                                          }
-                                        });
-                                      },
-                                    );
-                                  }),
-                                ),
-                                TextField(
-                                  controller: _titleController,
-                                  onChanged: (value) {
-                                    setState(() {});
-                                  },
-                                  decoration: const InputDecoration(
-                                    labelText: 'Title',
-                                    hintText: 'Enter title',
-                                  ),
-                                ),
-                                if (_titleController.text.isNotEmpty) ...[
-                                  const SizedBox(height: 8),
-                                  TextField(
-                                    controller: _descriptionController,
-                                    maxLines: 5,
-                                    minLines: 1,
-                                    keyboardType: TextInputType.multiline,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Description',
-                                      hintText: 'Enter description',
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  TextField(
-                                    controller: _notesController,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Notes',
-                                      hintText: 'Add some reminder',
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                            actions: [
-                              TextButton(
-                                onPressed: () {
-                                  _titleController.clear();
-                                  _descriptionController.clear();
-                                  _notesController.clear();
-                                  Navigator.of(context).pop();
-                                },
-                                child: const Text('Cancel'),
-                              ),
-                              ElevatedButton(
-                                onPressed: (_titleController.text.isNotEmpty)
-                                    ? () {
-                                        adddata(
-                                            _titleController.text,
-                                            _descriptionController.text,
-                                            _notesController.text,
-                                            selectedDays2,
-                                            false);
-                                        _titleController.clear();
-                                        _descriptionController.clear();
-                                        _notesController.clear();
-                                        Navigator.of(context).pop();
-                                      }
-                                    : null,
-                                child: const Text('Save'),
-                              ),
-                            ],
-                          );
-                        },
-                      );
-                    },
-                  );
-                },
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FloatingActionButton.small(
+                    heroTag: 'ai_chat_button',
+                    onPressed: showAiChat,
+                    tooltip: 'AI Todo Assistant',
+                    child: const Icon(Icons.auto_awesome_rounded),
+                  ),
+                  const SizedBox(height: 12),
+                  FloatingActionButton(
+                    heroTag: 'add_todo_button',
+                    onPressed: showAddTodoDialog,
+                    child: const Icon(Icons.add),
+                  ),
+                ],
               )
             : null);
   }
